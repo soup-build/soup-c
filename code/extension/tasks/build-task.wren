@@ -8,6 +8,7 @@ import "soup|build-utils:./set" for Set
 import "soup|build-utils:./list-extensions" for ListExtensions
 import "soup|build-utils:./map-extensions" for MapExtensions
 import "soup|build-utils:./semantic-version" for SemanticVersion
+import "soup|c-compiler:./approved-operation" for ApprovedOperation
 import "soup|c-compiler:./build-arguments" for BuildArguments, BuildOptimizationLevel, HeaderFileSet
 import "soup|c-compiler:./build-engine" for BuildEngine
 import "soup|c-compiler-clang:./clang-compiler" for ClangCompiler
@@ -196,13 +197,25 @@ class BuildTask is SoupTask {
 
 		// Register the build operations
 		for (operation in buildResult.BuildOperations) {
-			Soup.createOperation(
-				operation.Title,
-				operation.Executable.toString,
-				operation.Arguments,
-				operation.WorkingDirectory.toString,
-				ListExtensions.ConvertFromPathList(operation.DeclaredInput),
-				ListExtensions.ConvertFromPathList(operation.DeclaredOutput))
+			var approvedProcesses = ApprovedOperation.GetApprovedProcesses(operation)
+			if (approvedProcesses.count > 0) {
+				Soup.createOperation(
+					operation.Title,
+					operation.Executable.toString,
+					operation.Arguments,
+					operation.WorkingDirectory.toString,
+					ListExtensions.ConvertFromPathList(operation.DeclaredInput),
+					ListExtensions.ConvertFromPathList(operation.DeclaredOutput),
+					approvedProcesses)
+			} else {
+				Soup.createOperation(
+					operation.Title,
+					operation.Executable.toString,
+					operation.Arguments,
+					operation.WorkingDirectory.toString,
+					ListExtensions.ConvertFromPathList(operation.DeclaredInput),
+					ListExtensions.ConvertFromPathList(operation.DeclaredOutput))
+			}
 		}
 
 		Soup.info("Build Generate Done")

@@ -22,6 +22,10 @@ class BuildTaskUnitTests {
 		this.Build_Executable()
 		System.print("BuildTaskUnitTests.Build_Library_MultipleFiles()")
 		this.Build_Library_MultipleFiles()
+		System.print("BuildTaskUnitTests.Build_MSVC_ApprovedProcesses()")
+		this.Build_MSVC_ApprovedProcesses()
+		System.print("BuildTaskUnitTests.Build_OtherCompilers_NoApprovedProcesses()")
+		this.Build_OtherCompilers_NoApprovedProcesses()
 	}
 
 	Build_WindowsApplication() {
@@ -558,5 +562,122 @@ class BuildTaskUnitTests {
 		Assert.MapEqual(
 			expectedSharedState,
 			SoupTest.sharedState)
+	}
+
+	Build_MSVC_ApprovedProcesses() {
+		var tools = {
+			"ClToolPath": "C:/bin/cl.exe",
+			"LinkToolPath": "C:/bin/link.exe",
+			"LibToolPath": "C:/bin/lib.exe",
+			"RCToolPath": "C:/bin/rc.exe",
+			"MLToolPath": "C:/bin/ml64.exe",
+		}
+
+		var compileOperations = [
+			"/TARGET/mkdir.exe: ",
+			"/TARGET/mkdir.exe: ",
+			"./writefile.exe: ",
+			"C:/bin/rc.exe: ",
+			"C:/bin/cl.exe: vctip.exe",
+			"C:/bin/ml64.exe: ",
+		]
+
+		Assert.ListEqual(
+			compileOperations + [
+				"C:/bin/link.exe: vctip.exe",
+				"/TARGET/copy.exe: ",
+			],
+			this.BuildAndDescribeApproved("MSVC", tools, BuildTargetType.Executable))
+		Assert.ListEqual(
+			compileOperations + [
+				"C:/bin/link.exe: vctip.exe",
+				"/TARGET/copy.exe: ",
+			],
+			this.BuildAndDescribeApproved("MSVC", tools, BuildTargetType.DynamicLibrary))
+		Assert.ListEqual(
+			compileOperations + [
+				"C:/bin/lib.exe: ",
+			],
+			this.BuildAndDescribeApproved("MSVC", tools, BuildTargetType.StaticLibrary))
+	}
+
+	Build_OtherCompilers_NoApprovedProcesses() {
+		var clang = {
+			"Version": "23.0.0",
+			"Archiver": "/bin/ar",
+			"CCompiler": "/bin/clang",
+		}
+		var gcc = {
+			"CCompiler": "/bin/gcc",
+		}
+
+		for (targetType in [
+			BuildTargetType.Executable,
+			BuildTargetType.DynamicLibrary,
+			BuildTargetType.StaticLibrary,
+		]) {
+			for (result in [
+				this.BuildAndDescribeApproved("Clang", clang, targetType),
+				this.BuildAndDescribeApproved("GCC", gcc, targetType),
+			]) {
+				Assert.True(result.count > 3)
+				for (value in result) {
+					Assert.True(value.endsWith(": "))
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// Build with a real compiler and get the executable and the approved processes that were
+	/// registered with Soup for each operation
+	/// </summary>
+	BuildAndDescribeApproved(compiler, tools, targetType) {
+		SoupTest.initialize()
+		SoupTest.activeState[compiler] = tools
+		SoupTest.activeState["Build"] = {
+			"Architecture": "x64",
+			"System": "Win32",
+			"Compiler": compiler,
+			"TargetName": "my-program",
+			"TargetType": targetType,
+			"LanguageStandard": LanguageStandard.C11,
+			"SourceRootDirectory": "C:/source/",
+			"TargetRootDirectory": "C:/target/",
+			"ObjectDirectory": "obj/",
+			"BinaryDirectory": "bin/",
+			"Source": [
+				"File.c",
+			],
+			"AssemblySource": [
+				"Assembly.asm",
+			],
+			"RuntimeDependencies": [
+				"C:/other/Runtime.dll",
+			],
+		}
+
+		// Clang does not support resources
+		if (compiler == "MSVC") {
+			SoupTest.activeState["Build"]["ResourcesFile"] = "Resources.rc"
+		}
+
+		SoupTest.globalState["Dependencies"] = {
+			"Tool": {
+				"mwasplund|copy": {
+					"SharedState": { "Build": { "RunExecutable": "/TARGET/copy.exe" } }
+				},
+				"mwasplund|mkdir": {
+					"SharedState": { "Build": { "RunExecutable": "/TARGET/mkdir.exe" } }
+				},
+			},
+		}
+
+		BuildTask.evaluate()
+
+		return SoupTest.operations.map {|operation|
+			var names = operation.approvedProcesses.map {|value| value["Name"] }
+			return "%(operation.executable): %(names.join(","))"
+		}.toList
 	}
 }
