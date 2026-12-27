@@ -2,6 +2,7 @@
 // Copyright (c) Soup. All rights reserved.
 // </copyright>
 
+import "soup|c-compiler:./approved-operation" for ApprovedOperation
 import "soup|c-compiler:./i-compiler" for ICompiler
 import "soup|c-compiler:./link-arguments" for LinkTarget
 import "soup|build-utils:./build-operation" for BuildOperation
@@ -122,13 +123,14 @@ class MSVCCompiler is ICompiler {
 				absoluteResponseFile)
 
 			// Generate the operation
-			var buildOperation = BuildOperation.new(
+			var buildOperation = ApprovedOperation.new(
 				translationUnitArguments.SourceFile.toString,
 				arguments.SourceRootDirectory,
 				_compilerExecutable,
 				commandArguments,
 				inputFiles,
-				outputFiles)
+				outputFiles,
+				MSVCCompiler.GetApprovedProcesses("cl.exe"))
 			operations.add(buildOperation)
 		}
 
@@ -167,12 +169,14 @@ class MSVCCompiler is ICompiler {
 	CreateLinkOperation(arguments) {
 		// Select the correct executable for linking libraries or executables
 		var executablePath
+		var approvedProcesses = []
 		if (arguments.TargetType == LinkTarget.StaticLibrary) {
 			executablePath = _libraryExecutable
 		} else if (arguments.TargetType == LinkTarget.DynamicLibrary ||
 			arguments.TargetType == LinkTarget.Executable ||
 			arguments.TargetType == LinkTarget.WindowsApplication) {
 			executablePath = _linkerExecutable
+			approvedProcesses = MSVCCompiler.GetApprovedProcesses("link.exe")
 		} else {
 			Fiber.abort("Unknown LinkTarget.")
 		}
@@ -186,15 +190,29 @@ class MSVCCompiler is ICompiler {
 		]
 		var commandarguments = MSVCArgumentBuilder.BuildLinkerArguments(arguments)
 
-		var buildOperation = BuildOperation.new(
+		var buildOperation = ApprovedOperation.new(
 			arguments.TargetFile.toString,
 			arguments.TargetRootDirectory,
 			executablePath,
 			commandarguments,
 			inputFiles,
-			outputFiles)
+			outputFiles,
+			approvedProcesses)
 
 		return buildOperation
+	}
+
+	/// <summary>
+	/// The processes that the compiler and the linker leave running.
+	/// The other tools (lib, rc, ml) were not seen to leave any, so nothing is approved for them.
+	/// </summary>
+	static GetApprovedProcesses(tool) {
+		return [
+			{
+				"Name": "vctip.exe",
+				"Reason": "MSVC %(tool) starts it and exits without waiting for it. Turning off the Visual Studio telemetry setting does not prevent it.",
+			},
+		]
 	}
 
 	static CombineArguments(arguments) {
